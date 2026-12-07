@@ -3,6 +3,7 @@ import * as web from "./fs-web";
 import { isTauri } from "./runtime";
 
 export { titleFromPath, noteIdFromRelative } from "./paths";
+export type { TrashItem } from "./paths";
 export { WEB_LIBRARY_PATH } from "./runtime";
 
 async function tauri() {
@@ -33,9 +34,10 @@ export async function createNote(
   libraryPath: string,
   title: string,
   content = "",
+  relativeDir = "",
 ): Promise<string> {
-  if (!isTauri()) return web.createNote(libraryPath, title, content);
-  return (await tauri()).createNote(libraryPath, title, content);
+  if (!isTauri()) return web.createNote(libraryPath, title, content, relativeDir);
+  return (await tauri()).createNote(libraryPath, title, content, relativeDir);
 }
 
 export async function renameNote(oldPath: string, newTitle: string): Promise<string> {
@@ -76,4 +78,29 @@ export async function writeLibraryImageBytes(
 export async function join(...parts: string[]): Promise<string> {
   if (!isTauri()) return parts.join("/").replace(/\/+/g, "/");
   return (await tauri()).join(...parts);
+}
+
+export async function statNoteMtime(path: string): Promise<number | null> {
+  if (!isTauri()) return web.statNoteMtime(path);
+  return (await tauri()).statNoteMtime(path);
+}
+
+export async function moveToTrash(libraryPath: string, path: string): Promise<void> {
+  if (!isTauri()) return web.moveToTrash(path);
+  return (await tauri()).moveToTrash(libraryPath, path);
+}
+
+export async function listTrash(libraryPath: string) {
+  if (!isTauri()) return web.listTrash(libraryPath);
+  return (await tauri()).listTrash(libraryPath);
+}
+
+export async function restoreFromTrash(libraryPath: string, trashPath: string): Promise<string> {
+  if (!isTauri()) return web.restoreFromTrash(trashPath);
+  return (await tauri()).restoreFromTrash(libraryPath, trashPath);
+}
+
+export async function purgeFromTrash(libraryPath: string, trashPath: string): Promise<void> {
+  if (!isTauri()) return web.purgeFromTrash(trashPath);
+  return (await tauri()).purgeFromTrash(libraryPath, trashPath);
 }

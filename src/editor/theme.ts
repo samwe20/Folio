@@ -16,7 +16,7 @@ export function createEditorTheme(theme: "light" | "dark") {
       "&": {
         backgroundColor: "transparent",
         color: ink,
-        fontSize: "19px",
+        fontSize: "var(--editor-font-size, 19px)",
         height: "100%",
       },
       ".cm-scroller": {
@@ -26,7 +26,7 @@ export function createEditorTheme(theme: "light" | "dark") {
         letterSpacing: "0.005em",
       },
       ".cm-content": {
-        maxWidth: "42rem",
+        maxWidth: "var(--editor-max-width, 42rem)",
         margin: "0 auto",
         padding: "2.5rem 1.5rem 8rem",
         caretColor: accent,

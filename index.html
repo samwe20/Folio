@@ -154,6 +154,33 @@
                   Tato poznámka: obrázky
                 </button>
                 <div class="popup-menu-sep" role="separator" aria-hidden="true"></div>
+                <div class="popup-menu-row">
+                  <span class="popup-menu-row-label" data-i18n="menu.textSize">Velikost písma</span>
+                  <span class="popup-menu-row-controls">
+                    <button type="button" class="size-btn" id="btn-font-size-down" data-i18n-title="menu.sizeDecrease" data-i18n-aria-label="menu.sizeDecrease" aria-label="Zmenšit písmo" title="Zmenšit písmo">−</button>
+                    <span class="size-value" id="font-size-value">19</span>
+                    <button type="button" class="size-btn" id="btn-font-size-up" data-i18n-title="menu.sizeIncrease" data-i18n-aria-label="menu.sizeIncrease" aria-label="Zvětšit písmo" title="Zvětšit písmo">+</button>
+                  </span>
+                </div>
+                <div class="popup-menu-row">
+                  <label class="popup-menu-row-label" for="line-width-select" data-i18n="menu.lineWidth">Šířka řádku</label>
+                  <select class="popup-menu-select" id="line-width-select">
+                    <option value="narrow" data-i18n="line.narrow">Úzká</option>
+                    <option value="normal" data-i18n="line.normal">Normální</option>
+                    <option value="wide" data-i18n="line.wide">Široká</option>
+                  </select>
+                </div>
+                <div class="popup-menu-sep" role="separator" aria-hidden="true"></div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="popup-menu-item"
+                  id="menu-trash"
+                  data-i18n="menu.trash"
+                >
+                  Koš…
+                </button>
+                <div class="popup-menu-sep" role="separator" aria-hidden="true"></div>
                 <button
                   type="button"
                   role="menuitem"
@@ -241,6 +268,25 @@
         <div class="command-card">
           <input id="command-input" class="command-input" data-i18n-aria-label="command.inputAria" data-i18n-placeholder="command.placeholder" aria-label="Vyhledat poznámku" placeholder="Otevřít poznámku…" autocomplete="off" spellcheck="false" />
           <div id="command-results" class="command-results"></div>
+        </div>
+      </div>
+
+      <div class="context-menu hidden" id="context-menu" role="menu">
+        <button type="button" role="menuitem" class="context-menu-item" id="context-rename" data-i18n="context.rename">Přejmenovat</button>
+        <button type="button" role="menuitem" class="context-menu-item" id="context-duplicate" data-i18n="context.duplicate">Duplikovat</button>
+        <button type="button" role="menuitem" class="context-menu-item danger" id="context-delete" data-i18n="context.delete">Smazat</button>
+      </div>
+
+      <div class="command-palette hidden" id="trash-dialog" role="dialog" aria-modal="true" data-i18n-aria-label="trash.title" aria-label="Koš">
+        <div class="command-card trash-card">
+          <div class="trash-header">
+            <h2 data-i18n="trash.title">Koš</h2>
+            <button type="button" class="icon-btn" id="btn-trash-close" data-i18n-title="trash.close" data-i18n-aria-label="trash.close" aria-label="Zavřít" title="Zavřít">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+          <p class="trash-hint" data-i18n="trash.hint">Smazané poznámky lze obnovit. Koš žije ve složce knihovny (.trash).</p>
+          <div class="trash-list" id="trash-list"></div>
         </div>
       </div>
 

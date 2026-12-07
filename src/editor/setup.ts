@@ -2,6 +2,13 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { Compartment, EditorState } from "@codemirror/state";
 import {
+  closeSearchPanel,
+  highlightSelectionMatches,
+  search,
+  searchKeymap,
+  searchPanelOpen,
+} from "@codemirror/search";
+import {
   drawSelection,
   EditorView,
   highlightActiveLine,
@@ -10,6 +17,7 @@ import {
 } from "@codemirror/view";
 import type { NoteIndex } from "../lib/noteIndex";
 import { focusExtension, setFocusMode } from "./focusExtension";
+import { formattingExtensions } from "./formatting";
 import { createEditorTheme } from "./theme";
 import { imageDropExtension, type ImageDropHandlers } from "./imageDropExtension";
 import { wikiExtension, WikiOpenHandler } from "./wikiExtension";
@@ -83,7 +91,18 @@ export function createEditor(
     highlightActiveLine(),
     markdown({ base: markdownLanguage }),
     placeholderConfig.of(placeholder(placeholderText)),
-    keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
+    keymap.of([
+      // Close the find panel with Esc when it is open; otherwise let Esc bubble.
+      { key: "Escape", run: (view) => (searchPanelOpen(view.state) ? closeSearchPanel(view) : false) },
+      indentWithTab,
+      ...defaultKeymap,
+      ...historyKeymap,
+      // Mod-d stays reserved for Folio's Focus Mode toggle (app-level shortcut).
+      ...searchKeymap.filter((binding) => binding.key !== "Mod-d"),
+    ]),
+    search({ top: true }),
+    highlightSelectionMatches(),
+    formattingExtensions(),
     themeConfig.of(createEditorTheme(currentTheme)),
     editableConfig.of(editable()),
     focusExtension(),

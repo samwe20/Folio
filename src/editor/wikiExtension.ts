@@ -8,6 +8,7 @@ import {
   ViewUpdate,
 } from "@codemirror/view";
 import { NoteIndex, stripCodeForLinks } from "../lib/noteIndex";
+import { t } from "../lib/i18n";
 import { isTouchPrimary } from "../lib/platform";
 
 export type WikiOpenHandler = (title: string, createIfMissing: boolean) => void;
@@ -30,7 +31,7 @@ function wikiCompletions(index: NoteIndex) {
 
     if (!options.length && query.trim()) {
       options.push({
-        label: `Vytvořit „${query.trim()}“`,
+        label: t("wiki.create", { title: query.trim() }),
         type: "text",
         apply: `${query.trim()}]]`,
       });
@@ -52,7 +53,7 @@ function buildWikiDecorations(view: EditorView, index: NoteIndex): DecorationSet
   const touch = isTouchPrimary();
   const builder = new RangeSetBuilder<Decoration>();
   const sel = view.state.selection.main;
-  const action = touch ? "Dlouhý stisk" : "Dvojklik";
+  const action = touch ? t("wiki.actionLong") : t("wiki.actionDouble");
   const scan = stripCodeForLinks(view.state.doc.toString());
 
   for (const { from, to } of view.visibleRanges) {
@@ -67,8 +68,8 @@ function buildWikiDecorations(view: EditorView, index: NoteIndex): DecorationSet
       const missing = !index.resolve(title);
       const editing = selectionTouches(start, end, sel.from, sel.to);
       const tip = missing
-        ? `${action}: vytvořit „${title}“`
-        : `${action}: otevřít „${title}“`;
+        ? t("wiki.tipCreate", { action, title })
+        : t("wiki.tipOpen", { action, title });
 
       if (editing) {
         // While editing, show raw [[...]] but keep link coloring.
@@ -164,6 +165,17 @@ export function wikiExtension(index: NoteIndex, onOpen: WikiOpenHandler): Extens
     {
       decorations: (v) => v.decorations,
       eventHandlers: {
+        mousedown(event, view) {
+          // Ctrl/Cmd+click opens a link, like Obsidian — alongside double-click.
+          if (!(event.ctrlKey || event.metaKey) || event.button !== 0) return false;
+          const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+          if (pos == null) return false;
+          const link = linkAt(view, pos);
+          if (!link) return false;
+          event.preventDefault();
+          onOpen(link.title, true);
+          return true;
+        },
         dblclick(event, view) {
           if (isTouchPrimary()) return false;
           const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
