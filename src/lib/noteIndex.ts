@@ -3,6 +3,27 @@ import { markdownLanguage } from "@codemirror/lang-markdown";
 
 const WIKI_RE = /\[\[([^\]|#<>"&\n]+)(?:\|([^\]<>"&\n]+))?\]\]/g;
 
+export type ContentHit = {
+  note: NoteMeta;
+  /** Plain-text window around the first match (whitespace trimmed). */
+  snippet: string;
+  /** Match bounds relative to `snippet`. */
+  matchStart: number;
+  matchEnd: number;
+};
+
+const SNIPPET_RADIUS = 56;
+
+function snippetAround(text: string, at: number, matchLength: number) {
+  const start = Math.max(0, at - SNIPPET_RADIUS);
+  const end = Math.min(text.length, at + matchLength + SNIPPET_RADIUS);
+  const raw = text.slice(start, end);
+  const leading = raw.length - raw.trimStart().length;
+  const snippet = raw.trim();
+  const matchStart = at - start - leading;
+  return { snippet, matchStart, matchEnd: matchStart + matchLength };
+}
+
 /** Strip fenced/inline code so example [[links]] inside code are ignored. */
 export function stripCodeForLinks(text: string): string {
   const masked = text.split("");
@@ -41,6 +62,12 @@ export class NoteIndex {
   private content = new Map<string, string>();
   private outgoing = new Map<string, Set<string>>();
   private incoming = new Map<string, Set<string>>();
+  private locale = "en";
+
+  /** Locale used for backlink sorting; kept in sync with the UI language. */
+  setSortLocale(locale: string) {
+    this.locale = locale;
+  }
 
   setNotes(notes: NoteMeta[]) {
     this.notes = notes;
@@ -112,7 +139,7 @@ export class NoteIndex {
     return [...ids]
       .map((id) => this.byId.get(id))
       .filter((n): n is NoteMeta => Boolean(n))
-      .sort((a, b) => a.title.localeCompare(b.title, "cs"));
+      .sort((a, b) => a.title.localeCompare(b.title, this.locale));
   }
 
   getOutgoing(path: string): { title: string; note: NoteMeta | null }[] {
@@ -136,6 +163,26 @@ export class NoteIndex {
     return this.notes
       .filter((n) => n.title.toLowerCase().includes(q) || n.relativePath.toLowerCase().includes(q))
       .slice(0, limit);
+  }
+
+  /**
+   * Full-text search over note contents. Returns the first matching note with
+   * a snippet around the first hit, so the palette can highlight the match.
+   */
+  searchContent(query: string, limit = 10, exclude?: Set<string>): ContentHit[] {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const hits: ContentHit[] = [];
+    for (const note of this.notes) {
+      if (exclude?.has(note.path)) continue;
+      const text = this.content.get(note.id);
+      if (!text) continue;
+      const at = text.toLowerCase().indexOf(q);
+      if (at < 0) continue;
+      hits.push({ note, ...snippetAround(text, at, q.length) });
+      if (hits.length >= limit) break;
+    }
+    return hits;
   }
 
   suggestTitles(query: string, limit = 8): string[] {

@@ -25,7 +25,23 @@ export interface AppSettings {
   previewRemoteImagesGlobal: boolean;
   /** Per-note override for remote images in preview (path → allow). */
   previewRemoteImagesNotes: Record<string, boolean>;
+  /** Editor + preview text size in pixels (14–26). */
+  editorFontSize: number;
+  /** Writing column width for editor and preview. */
+  lineWidth: LineWidth;
 }
+
+export type LineWidth = "narrow" | "normal" | "wide";
+
+export const LINE_WIDTH_REMS: Record<LineWidth, string> = {
+  narrow: "34rem",
+  normal: "42rem",
+  wide: "54rem",
+};
+
+export const FONT_SIZE_MIN = 14;
+export const FONT_SIZE_MAX = 26;
+export const FONT_SIZE_DEFAULT = 19;
 
 export interface WikiTarget {
   raw: string;
@@ -46,4 +62,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   uiLocale: "en",
   previewRemoteImagesGlobal: false,
   previewRemoteImagesNotes: {},
+  editorFontSize: FONT_SIZE_DEFAULT,
+  lineWidth: "normal",
 };

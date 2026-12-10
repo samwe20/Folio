@@ -24,7 +24,7 @@ import {
   hasLegacyCzechStarter,
   replaceLegacyCzechTutorial,
 } from "./tutorialLibrary";
-import { noteIdFromRelative, titleFromPath } from "./paths";
+import { noteIdFromRelative, titleFromPath, TRASH_DIR, trashDisplayName, type TrashItem } from "./paths";
 
 const MD_EXT = /\.md$/i;
 // Atomic saves replace the file, which can change its filesystem birth time.
@@ -94,7 +94,7 @@ export async function listNotes(libraryPath: string): Promise<NoteMeta[]> {
   if (!(await exists(libraryPath))) return [];
   const notes: NoteMeta[] = [];
   await walkMarkdown(libraryPath, libraryPath, notes);
-  notes.sort((a, b) => a.title.localeCompare(b.title, "cs", { sensitivity: "base" }));
+  notes.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
   return notes;
 }
 
@@ -123,15 +123,17 @@ export async function createNote(
   libraryPath: string,
   title: string,
   content = "",
+  relativeDir = "",
 ): Promise<string> {
   const safe = safeNoteTitle(title);
+  const base = relativeDir ? await join(libraryPath, relativeDir) : libraryPath;
 
   let fileName = `${safe}.md`;
-  let path = await join(libraryPath, fileName);
+  let path = await join(base, fileName);
   let i = 2;
   while (await exists(path)) {
     fileName = `${safe} ${i}.md`;
-    path = await join(libraryPath, fileName);
+    path = await join(base, fileName);
     i += 1;
   }
   await writeNote(path, content);
@@ -233,6 +235,83 @@ export async function createDemoLibrary(libraryPath: string): Promise<string> {
   await ensureDir(libraryPath);
   const existing = await listNotes(libraryPath);
   return ensureEnglishTutorialForDemo(existing, await tutorialSeedDeps(libraryPath));
+}
+
+/** Current on-disk modification time; used to spot external edits (synced folders). */
+export async function statNoteMtime(path: string): Promise<number | null> {
+  try {
+    const info = await stat(path);
+    return info.mtime ? Number(info.mtime) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function ensureTrashDir(libraryPath: string): Promise<string> {
+  const dir = await join(libraryPath, TRASH_DIR);
+  await ensureDir(dir);
+  return dir;
+}
+
+/** Move a note into `<library>/.trash/` instead of deleting it outright. */
+export async function moveToTrash(libraryPath: string, notePath: string): Promise<void> {
+  const dir = await ensureTrashDir(libraryPath);
+  const fileName = notePath.split(/[/\\]/).pop() ?? "note.md";
+  const dest = await join(dir, `${Date.now()}-${fileName}`);
+  let createdAt: number | null = null;
+  try {
+    createdAt = await creationDate(notePath, (await stat(notePath)).birthtime);
+  } catch {
+    /* keep null; restore falls back to filesystem birth time */
+  }
+  await rememberCreationDate(dest, createdAt);
+  await creationDates.delete(notePath);
+  await creationDates.save();
+  await rename(notePath, dest);
+}
+
+export async function listTrash(libraryPath: string): Promise<TrashItem[]> {
+  const dir = await join(libraryPath, TRASH_DIR);
+  if (!(await exists(dir))) return [];
+  const entries = await readDir(dir);
+  const items: TrashItem[] = [];
+  for (const entry of entries) {
+    if (entry.isDirectory || !MD_EXT.test(entry.name)) continue;
+    const full = await join(dir, entry.name);
+    const info = await stat(full);
+    items.push({
+      path: full,
+      name: trashDisplayName(entry.name),
+      deletedAt: info.mtime ? Number(info.mtime) : Date.now(),
+    });
+  }
+  items.sort((a, b) => b.deletedAt - a.deletedAt);
+  return items;
+}
+
+/** Restore a trashed note into the library root, keeping its creation date. */
+export async function restoreFromTrash(libraryPath: string, trashPath: string): Promise<string> {
+  const fileName = trashPath.split(/[/\\]/).pop() ?? "note.md";
+  const name = trashDisplayName(fileName);
+  const stem = name.replace(MD_EXT, "");
+  let dest = await join(libraryPath, `${stem}.md`);
+  let i = 2;
+  while (await exists(dest)) {
+    dest = await join(libraryPath, `${stem} ${i}.md`);
+    i += 1;
+  }
+  const createdAt = await creationDate(trashPath, null);
+  await rename(trashPath, dest);
+  await rememberCreationDate(dest, createdAt);
+  await creationDates.delete(trashPath);
+  await creationDates.save();
+  return dest;
+}
+
+export async function purgeFromTrash(_libraryPath: string, trashPath: string): Promise<void> {
+  await remove(trashPath);
+  await creationDates.delete(trashPath);
+  await creationDates.save();
 }
 
 export { join };

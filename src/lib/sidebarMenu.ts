@@ -67,6 +67,9 @@ export function createSidebarMenu(
 
   const onPanelKey = (event: KeyboardEvent) => {
     if (!open) return;
+    // Settings rows (selects, size buttons) keep their native keyboard behavior.
+    const activeEl = document.activeElement as HTMLElement | null;
+    if (activeEl && (activeEl.tagName === "SELECT" || activeEl.classList.contains("size-btn"))) return;
     const list = items();
     if (!list.length) return;
     const index = list.indexOf(document.activeElement as HTMLElement);

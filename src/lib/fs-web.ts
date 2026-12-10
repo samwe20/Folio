@@ -1,5 +1,5 @@
 import type { NoteMeta } from "../types";
-import { noteIdFromRelative, titleFromPath } from "./paths";
+import { noteIdFromRelative, titleFromPath, TRASH_DIR, trashDisplayName, type TrashItem } from "./paths";
 import { safeNoteTitle } from "./names";
 import { extensionForImageMime, resolveImageMime } from "./imageAssets";
 import {
@@ -16,7 +16,7 @@ function webLibraryRoot(): string {
 const DB_NAME = "folio-notes";
 const STORE = "notes";
 let connection: Promise<IDBDatabase> | undefined;
-export interface WebNoteRecord { path: string; title: string; content: string; mtime: number; createdAt?: number | null; }
+export interface WebNoteRecord { path: string; title: string; content: string; mtime: number; createdAt?: number | null; trashed?: { at: number; originalPath: string } | null; }
 
 function openDb(): Promise<IDBDatabase> {
   if (!connection) {
@@ -72,8 +72,10 @@ export async function listNotes(_libraryPath: string): Promise<NoteMeta[]> {
     const req = store.getAll(); req.onsuccess = () => done(req.result);
   });
   const root = webLibraryRoot();
-  return records.map(r => ({ id: noteIdFromRelative(r.path), title: r.title, path: root + "/" + r.path, relativePath: r.path, mtime: r.mtime, createdAt: r.createdAt ?? null }))
-    .sort((a,b) => a.title.localeCompare(b.title, "cs", { sensitivity: "base" }));
+  return records
+    .filter((r) => !r.path.startsWith(`${TRASH_DIR}/`))
+    .map(r => ({ id: noteIdFromRelative(r.path), title: r.title, path: root + "/" + r.path, relativePath: r.path, mtime: r.mtime, createdAt: r.createdAt ?? null }))
+    .sort((a,b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
 }
 export async function readNote(path: string): Promise<string> {
   const found = await transaction<WebNoteRecord | undefined>("readonly", (store, done) => {
@@ -89,10 +91,13 @@ export async function writeNote(path: string, content: string): Promise<void> {
     req.onsuccess = () => store.put(record(relative, content, req.result));
   });
 }
-export async function createNote(_libraryPath: string, title: string, content = ""): Promise<string> {
+export async function createNote(_libraryPath: string, title: string, content = "", relativeDir = ""): Promise<string> {
   return transaction<string>("readwrite", (store, done) => {
     const root = webLibraryRoot();
-    freeName(store, safeNoteTitle(title), name => { store.add(record(name, content)); done(root + "/" + name); });
+    const prefix = relativeDir
+      ? `${relativeDir.split(/[\\/]/).filter(Boolean).map(safeNoteTitle).join("/")}/`
+      : "";
+    freeName(store, prefix + safeNoteTitle(title), name => { store.add(record(name, content)); done(root + "/" + name); });
   });
 }
 export async function renameNote(oldPath: string, newTitle: string): Promise<string> {
@@ -114,6 +119,56 @@ export async function renameNote(oldPath: string, newTitle: string): Promise<str
 }
 export async function deleteNote(path: string): Promise<void> {
   await transaction<void>("readwrite", store => { store.delete(relativeOf(path)); });
+}
+
+/** The web build has no external filesystem; change detection is native-only. */
+export async function statNoteMtime(_path: string): Promise<number | null> {
+  return null;
+}
+
+export async function moveToTrash(path: string): Promise<void> {
+  await transaction<void>("readwrite", (store, done) => {
+    const rel = relativeOf(path);
+    const req = store.get(rel);
+    req.onsuccess = () => {
+      const rec = req.result as WebNoteRecord | undefined;
+      if (!rec) { done(); return; }
+      const base = rel.split("/").pop() ?? "note.md";
+      store.put({ ...rec, path: `${TRASH_DIR}/${Date.now()}-${base}`, trashed: { at: Date.now(), originalPath: rel } });
+      store.delete(rel);
+      done();
+    };
+  });
+}
+
+export async function listTrash(_libraryPath: string): Promise<TrashItem[]> {
+  const records = await transaction<WebNoteRecord[]>("readonly", (store, done) => {
+    const req = store.getAll(); req.onsuccess = () => done(req.result);
+  });
+  return records
+    .filter((r) => r.path.startsWith(`${TRASH_DIR}/`))
+    .map((r) => ({ path: r.path, name: trashDisplayName(r.path.split("/").pop() ?? "note.md"), deletedAt: r.trashed?.at ?? r.mtime }))
+    .sort((a, b) => b.deletedAt - a.deletedAt);
+}
+
+export async function restoreFromTrash(trashPath: string): Promise<string> {
+  return transaction<string>("readwrite", (store, done) => {
+    const req = store.get(trashPath);
+    req.onsuccess = () => {
+      const rec = req.result as WebNoteRecord | undefined;
+      if (!rec) { store.transaction.abort(); return; }
+      const name = trashDisplayName(rec.path.split("/").pop() ?? "note.md");
+      freeName(store, name, (candidate) => {
+        store.add({ ...rec, path: candidate, trashed: null, mtime: Date.now() });
+        store.delete(trashPath);
+        done(webLibraryRoot() + "/" + candidate);
+      });
+    };
+  });
+}
+
+export async function purgeFromTrash(trashPath: string): Promise<void> {
+  await transaction<void>("readwrite", store => { store.delete(trashPath); });
 }
 
 const MAX_WEB_IMAGE_DATA_URL_BYTES = 2 * 1024 * 1024;

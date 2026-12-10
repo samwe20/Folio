@@ -847,11 +847,11 @@ input {
 }
 
 .preview-root {
-  max-width: 42rem;
+  max-width: var(--editor-max-width, 42rem);
   margin: 0 auto;
   padding: 2.5rem 1.5rem 8rem;
   font-family: var(--font-body);
-  font-size: 19px;
+  font-size: var(--editor-font-size, 19px);
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
@@ -1370,4 +1370,332 @@ input {
   .command-palette {
     padding-top: max(10vh, calc(var(--safe-top) + 2rem));
   }
+}
+
+/* ---- Find panel (Ctrl+F) ---- */
+
+.editor-root .cm-panel.cm-search {
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 0.8rem;
+  padding: 0.5rem 0.65rem;
+}
+
+.editor-root .cm-panel.cm-search input.cm-textfield {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--ink);
+  font: inherit;
+  padding: 0.25rem 0.5rem;
+  min-width: 9rem;
+}
+
+.editor-root .cm-panel.cm-search input.cm-textfield:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.editor-root .cm-panel.cm-search button.cm-button {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--ink);
+  font: inherit;
+  padding: 0.2rem 0.55rem;
+  cursor: pointer;
+}
+
+.editor-root .cm-panel.cm-search button.cm-button:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.editor-root .cm-panel.cm-search label {
+  color: var(--muted);
+}
+
+.editor-root .cm-panel.cm-search button[name="close"] {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.editor-root .cm-panel.cm-search button[name="close"]:hover {
+  color: var(--ink);
+}
+
+.editor-root .cm-searchMatch {
+  background: rgba(61, 90, 115, 0.22);
+}
+
+.editor-root .cm-searchMatch-selected {
+  background: rgba(61, 90, 115, 0.42);
+}
+
+.app[data-theme="dark"] .editor-root .cm-searchMatch {
+  background: rgba(197, 205, 214, 0.22);
+}
+
+.app[data-theme="dark"] .editor-root .cm-searchMatch-selected {
+  background: rgba(197, 205, 214, 0.42);
+}
+
+.editor-root .cm-selectionMatch {
+  background: var(--accent-soft);
+}
+
+/* ---- Note context menu ---- */
+
+.context-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 10.5rem;
+  padding: 0.35rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: 0 12px 40px rgba(16, 14, 10, 0.14);
+}
+
+.app[data-theme="dark"] .context-menu {
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.45);
+}
+
+.context-menu.hidden {
+  display: none !important;
+}
+
+.context-menu-item {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.context-menu-item:hover,
+.context-menu-item:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent);
+  outline: none;
+}
+
+.context-menu-item.danger:hover,
+.context-menu-item.danger:focus-visible {
+  background: rgba(184, 60, 43, 0.1);
+  color: #b83c2b;
+}
+
+.app[data-theme="dark"] .context-menu-item.danger:hover,
+.app[data-theme="dark"] .context-menu-item.danger:focus-visible {
+  background: rgba(224, 133, 115, 0.12);
+  color: #e08573;
+}
+
+/* ---- App-menu rows: text size & line width ---- */
+
+.popup-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.4rem 0.65rem;
+}
+
+.popup-menu-row-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.popup-menu-row-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.size-btn {
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.size-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.size-value {
+  min-width: 1.7rem;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.popup-menu-select {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: 600 0.78rem var(--font-ui);
+  padding: 0.3rem 0.45rem;
+  cursor: pointer;
+}
+
+/* ---- Trash dialog ---- */
+
+.trash-card {
+  width: min(560px, calc(100% - 2rem));
+}
+
+.trash-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 1.1rem 0.2rem;
+}
+
+.trash-header h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.trash-hint {
+  margin: 0;
+  padding: 0.35rem 1.1rem 0.65rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.trash-list {
+  max-height: 320px;
+  overflow: auto;
+  padding: 0.4rem;
+}
+
+.trash-empty {
+  padding: 1.2rem 0.8rem;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.trash-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.trash-row:hover {
+  background: var(--accent-soft);
+}
+
+.trash-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.trash-row-date {
+  color: var(--muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.trash-row-actions {
+  display: inline-flex;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.trash-btn {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: 600 0.72rem var(--font-ui);
+  padding: 0.25rem 0.55rem;
+  cursor: pointer;
+}
+
+.trash-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.trash-btn.danger:hover {
+  background: rgba(184, 60, 43, 0.1);
+  color: #b83c2b;
+}
+
+.app[data-theme="dark"] .trash-btn.danger:hover {
+  background: rgba(224, 133, 115, 0.12);
+  color: #e08573;
+}
+
+/* ---- Command palette: full-text snippets ---- */
+
+.command-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.15rem;
+}
+
+.command-row-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+}
+
+.command-snippet {
+  color: var(--muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.command-snippet mark {
+  background: rgba(61, 90, 115, 0.28);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.app[data-theme="dark"] .command-snippet mark {
+  background: rgba(197, 205, 214, 0.3);
 }

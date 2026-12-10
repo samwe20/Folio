@@ -5,15 +5,21 @@ import { createEditor, FolioEditor } from "./editor/setup";
 import {
   createDemoLibrary,
   createNote,
-  deleteNote,
   ensureEnglishTutorialIfNeeded,
   getDefaultLibraryPath,
   listNotes,
+  listTrash,
+  moveToTrash,
+  purgeFromTrash,
   readNote,
   renameNote,
+  restoreFromTrash,
+  statNoteMtime,
+  titleFromPath,
   writeLibraryImage,
   writeLibraryImageBytes,
   writeNote,
+  type TrashItem,
 } from "./lib/fs";
 import {
   altTextFromFileName,
@@ -35,7 +41,7 @@ import {
 } from "./lib/disk";
 import { EDITOR_FONTS, fontCss, type EditorFontId } from "./lib/fonts";
 import { enterFullscreen, exitFullscreen } from "./lib/fullscreen";
-import { NoteIndex } from "./lib/noteIndex";
+import { NoteIndex, type ContentHit } from "./lib/noteIndex";
 import { isAppleMobile, isMobileUi } from "./lib/platform";
 import {
   isDesktopUi,
@@ -65,12 +71,20 @@ import {
   type UpdateOffer,
 } from "./lib/updateNotice";
 import type { AppSettings, NoteMeta } from "./types";
+import { FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN, LINE_WIDTH_REMS } from "./types";
 
 type FolderNode = {
   name: string;
   path: string;
   folders: Map<string, FolderNode>;
   notes: NoteMeta[];
+};
+
+/** One command-palette row: a note plus optional secondary line (path or match snippet). */
+type CommandRow = {
+  note: NoteMeta;
+  /** Pre-escaped HTML for the secondary line (empty for plain title rows). */
+  subHtml: string;
 };
 
 function folderNode(name: string, path: string): FolderNode {
@@ -93,8 +107,12 @@ export class FolioApp {
   private renaming = false;
   private previewOn = false;
   private commandIndex = 0;
-  private commandItems: NoteMeta[] = [];
+  private commandRows: CommandRow[] = [];
   private collapsedFolders = new Set<string>();
+  private contextNote: NoteMeta | null = null;
+  /** Last known on-disk mtime of the open note (external-change detection). */
+  private currentDiskMtime: number | null = null;
+  private externalWatchTimer: number | null = null;
   private mobile = isMobileUi();
   private appleMobile = isAppleMobile();
   private native = isTauri();
@@ -149,6 +167,11 @@ export class FolioApp {
     fontSelectLabel: document.getElementById("font-select-label")!,
     fontMenu: document.getElementById("font-menu")!,
     fontPicker: document.querySelector(".font-picker") as HTMLElement,
+    contextMenu: document.getElementById("context-menu")!,
+    trashDialog: document.getElementById("trash-dialog")!,
+    trashList: document.getElementById("trash-list")!,
+    fontSizeValue: document.getElementById("font-size-value")!,
+    lineWidthSelect: document.getElementById("line-width-select") as HTMLSelectElement,
   };
 
   async init() {
@@ -182,6 +205,8 @@ export class FolioApp {
     this.editor.setReadOnly(true);
     this.setupMobileShell();
     this.applyFont(this.settings.editorFont);
+    this.applyTypography();
+    this.index.setSortLocale(sortLocaleTag(this.settings.uiLocale));
     this.applyChrome();
     this.bindUi();
     this.bindShortcuts();
@@ -212,6 +237,7 @@ export class FolioApp {
   private applyLocale() {
     setUiLocale(this.settings.uiLocale);
     applyStaticUi();
+    this.index.setSortLocale(sortLocaleTag(this.settings.uiLocale));
     this.updateLocaleChip();
     this.applyWelcomeTexts();
     this.applyTheme(this.settings.theme);
@@ -553,6 +579,34 @@ export class FolioApp {
       void saveSettings(this.settings);
     });
 
+    document.getElementById("btn-font-size-down")?.addEventListener("click", () => this.adjustFontSize(-1));
+    document.getElementById("btn-font-size-up")?.addEventListener("click", () => this.adjustFontSize(1));
+    this.els.lineWidthSelect.addEventListener("change", () => {
+      const value = this.els.lineWidthSelect.value;
+      this.settings.lineWidth = value === "narrow" || value === "wide" ? value : "normal";
+      this.applyTypography();
+      void saveSettings(this.settings);
+    });
+
+    document.getElementById("menu-trash")?.addEventListener("click", () => void this.openTrash());
+    document.getElementById("btn-trash-close")?.addEventListener("click", () => this.closeTrashDialog());
+    this.els.trashDialog.addEventListener("click", (e) => {
+      if (e.target === this.els.trashDialog) this.closeTrashDialog();
+    });
+
+    document.getElementById("context-rename")?.addEventListener("click", () => void this.renameContextNote());
+    document.getElementById("context-duplicate")?.addEventListener("click", () => void this.duplicateContextNote());
+    document.getElementById("context-delete")?.addEventListener("click", () => {
+      const note = this.contextNote;
+      this.hideContextMenu();
+      if (note) void this.runAction(() => this.removeNote(note));
+    });
+    document.addEventListener("mousedown", (e) => {
+      if (!this.els.contextMenu.contains(e.target as Node)) this.hideContextMenu();
+    });
+    document.addEventListener("scroll", () => this.hideContextMenu(), true);
+    window.addEventListener("blur", () => this.hideContextMenu());
+
     this.els.btnBacklinks.addEventListener("click", () => {
       if (this.mobile) {
         const open = this.els.app.classList.contains("backlinks-hidden");
@@ -607,6 +661,8 @@ export class FolioApp {
 
   private bindShortcuts() {
     window.addEventListener("keydown", (e) => {
+      // Editor-level bindings (find panel, formatting) win; they mark the event handled.
+      if (e.defaultPrevented) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "n") {
         e.preventDefault();
@@ -636,6 +692,8 @@ export class FolioApp {
         this.closeCommandPalette();
         this.closeMobileOverlays();
         this.closeFontMenu();
+        this.hideContextMenu();
+        this.closeTrashDialog();
       }
     });
 
@@ -1013,7 +1071,7 @@ export class FolioApp {
       item.addEventListener("click", () => void this.runAction(() => this.openNote(note)));
       item.addEventListener("contextmenu", (e) => {
         e.preventDefault();
-        if (confirm(t("confirm.delete", { title: note.title }))) void this.runAction(() => this.removeNote(note));
+        this.showContextMenu(e, note);
       });
       parent.appendChild(item);
     }
@@ -1028,6 +1086,8 @@ export class FolioApp {
     this.current = note;
     this.settings.lastOpenPath = note.path;
     void saveSettings(this.settings);
+    this.currentDiskMtime = this.native ? await statNoteMtime(note.path) : null;
+    this.startExternalWatch();
 
     this.els.titleInput.value = note.title;
     this.suppressChange = true;
@@ -1077,9 +1137,10 @@ export class FolioApp {
   }
 
   private async removeNote(note: NoteMeta) {
+    if (!this.settings.libraryPath) return;
     await this.flushCurrent();
     this.clearSaveTimer();
-    await deleteNote(note.path);
+    await moveToTrash(this.settings.libraryPath, note.path);
     await forgetDraft(note.path);
     this.index.removeNote(note.path);
     if (this.current?.path === note.path) {
@@ -1088,6 +1149,168 @@ export class FolioApp {
       this.settings.lastOpenPath = null;
     }
     await this.refreshLibrary();
+    this.els.statusSave.textContent = t("status.movedToTrash");
+  }
+
+  // ---- Note context menu (rename / duplicate / delete) ----
+
+  private showContextMenu(e: MouseEvent, note: NoteMeta) {
+    this.contextNote = note;
+    const menu = this.els.contextMenu;
+    menu.classList.remove("hidden");
+    // Measure off-screen first, then clamp into the viewport.
+    menu.style.left = "-9999px";
+    menu.style.top = "0px";
+    const rect = menu.getBoundingClientRect();
+    const x = Math.min(e.clientX, window.innerWidth - rect.width - 8);
+    const y = Math.min(e.clientY, window.innerHeight - rect.height - 8);
+    menu.style.left = `${Math.max(8, x)}px`;
+    menu.style.top = `${Math.max(8, y)}px`;
+  }
+
+  private hideContextMenu() {
+    this.els.contextMenu.classList.add("hidden");
+    this.contextNote = null;
+  }
+
+  private async renameContextNote() {
+    const note = this.contextNote;
+    this.hideContextMenu();
+    if (!note) return;
+    const entered = window.prompt(t("context.renamePrompt"), note.title)?.trim();
+    if (!entered || entered === note.title) return;
+    await this.runAction(async () => {
+      await this.flushCurrent();
+      this.clearSaveTimer();
+      const newPath = await renameNote(note.path, entered);
+      await this.refreshLibrary(newPath);
+    });
+  }
+
+  private async duplicateContextNote() {
+    const note = this.contextNote;
+    this.hideContextMenu();
+    if (!note || !this.settings.libraryPath) return;
+    await this.runAction(async () => {
+      await this.flushCurrent();
+      const content =
+        this.current?.path === note.path ? this.editor.getText() : await readNote(note.path);
+      const dir = note.relativePath.includes("/")
+        ? note.relativePath.slice(0, note.relativePath.lastIndexOf("/"))
+        : "";
+      const title = `${note.title} ${t("context.duplicateSuffix")}`;
+      const newPath = await createNote(this.settings.libraryPath!, title, content, dir);
+      await this.refreshLibrary(newPath);
+    });
+  }
+
+  // ---- Trash ----
+
+  private async openTrash() {
+    if (!this.settings.libraryPath) return;
+    this.hideContextMenu();
+    this.appMenu?.close();
+    await this.renderTrashList();
+    this.els.trashDialog.classList.remove("hidden");
+  }
+
+  private closeTrashDialog() {
+    this.els.trashDialog.classList.add("hidden");
+  }
+
+  private async renderTrashList() {
+    if (!this.settings.libraryPath) return;
+    const items = await listTrash(this.settings.libraryPath);
+    this.els.trashList.innerHTML = "";
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "trash-empty";
+      empty.textContent = t("trash.empty");
+      this.els.trashList.appendChild(empty);
+      return;
+    }
+    const locale = this.settings.uiLocale === "cs" ? "cs-CZ" : "en-GB";
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "trash-row";
+      const name = document.createElement("span");
+      name.className = "trash-row-name";
+      name.textContent = item.name;
+      const date = document.createElement("span");
+      date.className = "trash-row-date";
+      date.textContent = new Date(item.deletedAt).toLocaleDateString(locale, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+      const actions = document.createElement("span");
+      actions.className = "trash-row-actions";
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.className = "trash-btn";
+      restore.textContent = t("trash.restore");
+      restore.addEventListener("click", () => void this.restoreTrashItem(item));
+      const purge = document.createElement("button");
+      purge.type = "button";
+      purge.className = "trash-btn danger";
+      purge.textContent = t("trash.purge");
+      purge.addEventListener("click", () => void this.purgeTrashItem(item));
+      actions.append(restore, purge);
+      row.append(name, date, actions);
+      this.els.trashList.appendChild(row);
+    }
+  }
+
+  private async restoreTrashItem(item: TrashItem) {
+    if (!this.settings.libraryPath) return;
+    try {
+      const dest = await restoreFromTrash(this.settings.libraryPath, item.path);
+      this.closeTrashDialog();
+      await this.runAction(() => this.refreshLibrary(dest));
+      this.els.statusSave.textContent = t("status.restoredFromTrash", { title: titleFromPath(dest) });
+    } catch (error) {
+      console.error("Restore failed", error);
+      this.els.statusSave.textContent = t("status.trashFailed");
+    }
+  }
+
+  private async purgeTrashItem(item: TrashItem) {
+    if (!this.settings.libraryPath) return;
+    if (!confirm(t("trash.confirmPurge", { title: item.name }))) return;
+    try {
+      await purgeFromTrash(this.settings.libraryPath, item.path);
+      await this.renderTrashList();
+      this.els.statusSave.textContent = t("status.purged");
+    } catch (error) {
+      console.error("Purge failed", error);
+      this.els.statusSave.textContent = t("status.trashFailed");
+    }
+  }
+
+  // ---- Typography (editor font size + line width) ----
+
+  private applyTypography() {
+    const size = Math.min(
+      FONT_SIZE_MAX,
+      Math.max(FONT_SIZE_MIN, Math.round(this.settings.editorFontSize || FONT_SIZE_DEFAULT)),
+    );
+    this.settings.editorFontSize = size;
+    this.els.app.style.setProperty("--editor-font-size", `${size}px`);
+    this.els.app.style.setProperty(
+      "--editor-max-width",
+      LINE_WIDTH_REMS[this.settings.lineWidth] ?? LINE_WIDTH_REMS.normal,
+    );
+    this.els.fontSizeValue.textContent = String(size);
+    this.els.lineWidthSelect.value = this.settings.lineWidth;
+  }
+
+  private adjustFontSize(delta: number) {
+    const currentSize = this.settings.editorFontSize || FONT_SIZE_DEFAULT;
+    const next = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, currentSize + delta));
+    if (next === currentSize) return;
+    this.settings.editorFontSize = next;
+    this.applyTypography();
+    void saveSettings(this.settings);
   }
 
   private previewSidebarTitle() {
@@ -1173,6 +1396,40 @@ export class FolioApp {
     }, 450);
   }
 
+  /** Poll the open note for on-disk changes (synced folders); native builds only. */
+  private startExternalWatch() {
+    if (!this.native || this.externalWatchTimer !== null) return;
+    this.externalWatchTimer = window.setInterval(() => void this.checkExternalChange(), 4000);
+  }
+
+  private async checkExternalChange() {
+    const note = this.current;
+    if (!note || this.busy || this.renaming) return;
+    const mtime = await statNoteMtime(note.path);
+    if (mtime == null || mtime === this.currentDiskMtime) return;
+    this.currentDiskMtime = mtime;
+    if (this.dirty) {
+      // Local edits win, but tell the user the disk moved on.
+      this.els.statusSave.textContent = t("status.externalConflict");
+      return;
+    }
+    try {
+      const text = await readNote(note.path);
+      if (text === this.editor.getText()) return;
+      this.suppressChange = true;
+      this.editor.setText(text);
+      this.suppressChange = false;
+      this.index.setContent(note.path, text);
+      this.revision += 1;
+      this.renderLinks();
+      this.updateStats(text);
+      if (this.previewOn) void this.renderPreview(text);
+      this.els.statusSave.textContent = t("status.externalReloaded");
+    } catch {
+      /* File may have been moved or deleted; a library refresh will sort it out. */
+    }
+  }
+
   private saveCurrent(manual: boolean): Promise<void> {
     if (!this.current || !this.dirty) return this.saveQueue;
     this.clearSaveTimer();
@@ -1187,6 +1444,8 @@ export class FolioApp {
         this.dirty = false;
         this.setStatusSave(manual ? t("status.saved") : t("status.autosaved"));
       }
+      // Refresh the known on-disk state so our own write is not seen as an external change.
+      if (this.current?.path === path) this.currentDiskMtime = await statNoteMtime(path);
       const note = this.notes.find((n) => n.path === path);
       if (note) note.mtime = Date.now();
     });
@@ -1400,25 +1659,53 @@ export class FolioApp {
   }
 
   private renderCommandResults() {
-    this.commandItems = this.index.search(this.els.commandInput.value, 10);
+    const query = this.els.commandInput.value;
+    const titleHits = this.index.search(query, 10);
+    const rows: CommandRow[] = titleHits.map((note) => ({ note, subHtml: "" }));
+
+    const q = query.trim();
+    if (q) {
+      const seen = new Set(titleHits.map((n) => n.path));
+      const contentHits = this.index.searchContent(q, 8, seen);
+      for (const hit of contentHits) {
+        rows.push({ note: hit.note, subHtml: this.snippetHtml(hit) });
+      }
+    }
+
+    this.commandRows = rows;
+    this.commandIndex = Math.min(this.commandIndex, Math.max(rows.length - 1, 0));
     this.els.commandResults.innerHTML = "";
-    this.commandItems.forEach((note, i) => {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = `command-row${i === this.commandIndex ? " active" : ""}`;
-      row.innerHTML = `<span>${escapeHtml(note.title)}</span><small>${escapeHtml(note.relativePath)}</small>`;
-      row.addEventListener("click", () => {
+    rows.forEach((row, i) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = `command-row${i === this.commandIndex ? " active" : ""}`;
+      el.innerHTML =
+        `<span class="command-row-main"><span>${escapeHtml(row.note.title)}</span>` +
+        `<small>${escapeHtml(row.note.relativePath)}</small></span>${row.subHtml}`;
+      el.addEventListener("click", () => {
         this.closeCommandPalette();
-        void this.runAction(() => this.openNote(note));
+        void this.runAction(() => this.openNote(row.note));
       });
-      this.els.commandResults.appendChild(row);
+      this.els.commandResults.appendChild(el);
     });
+  }
+
+  /** Snippet line for a content hit, with the match wrapped in <mark>. */
+  private snippetHtml(hit: ContentHit): string {
+    const { snippet, matchStart, matchEnd } = hit;
+    const end = Math.min(matchEnd, snippet.length);
+    const start = Math.min(Math.max(matchStart, 0), end);
+    return (
+      `<span class="command-snippet">${escapeHtml(snippet.slice(0, start))}` +
+      `<mark>${escapeHtml(snippet.slice(start, end))}</mark>` +
+      `${escapeHtml(snippet.slice(end))}</span>`
+    );
   }
 
   private onCommandKey(e: KeyboardEvent) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      this.commandIndex = Math.min(this.commandIndex + 1, Math.max(this.commandItems.length - 1, 0));
+      this.commandIndex = Math.min(this.commandIndex + 1, Math.max(this.commandRows.length - 1, 0));
       this.renderCommandResults();
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
@@ -1426,10 +1713,10 @@ export class FolioApp {
       this.renderCommandResults();
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const note = this.commandItems[this.commandIndex];
-      if (note) {
+      const row = this.commandRows[this.commandIndex];
+      if (row) {
         this.closeCommandPalette();
-        void this.runAction(() => this.openNote(note));
+        void this.runAction(() => this.openNote(row.note));
       } else if (this.els.commandInput.value.trim()) {
         this.closeCommandPalette();
         void this.runAction(() => this.openWiki(this.els.commandInput.value.trim(), true));
